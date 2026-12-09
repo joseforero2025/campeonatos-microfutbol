@@ -28,7 +28,9 @@ computador. Los archivos de la base de datos están excluidos de Git.
 - Crear varios campeonatos.
 - Agregar equipos a cada campeonato.
 - Agregar jugadores a cada equipo con nombre y número de camiseta único.
+- Sortear 20 equipos una sola vez en 4 grupos de 5.
+- Generar las 5 fechas de cada grupo, con partidos de ida única.
 - Consultar los registros después de cerrar y volver a iniciar la aplicación.
 
-El sorteo, los partidos, las clasificaciones y las estadísticas se agregarán
-en etapas posteriores.
+Los resultados, las clasificaciones, las fases eliminatorias y las estadísticas
+se agregarán en etapas posteriores.

@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { dirname, join } from 'node:path'
@@ -30,6 +31,32 @@ database.exec(`
     name TEXT NOT NULL,
     shirt_number INTEGER NOT NULL CHECK (shirt_number > 0),
     UNIQUE (team_id, shirt_number)
+  );
+  CREATE TABLE IF NOT EXISTS tournament_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    UNIQUE (tournament_id, name)
+  );
+  CREATE TABLE IF NOT EXISTS group_teams (
+    group_id INTEGER NOT NULL REFERENCES tournament_groups(id) ON DELETE CASCADE,
+    team_id INTEGER NOT NULL UNIQUE REFERENCES teams(id) ON DELETE CASCADE,
+    draw_position INTEGER NOT NULL,
+    PRIMARY KEY (group_id, team_id),
+    UNIQUE (group_id, draw_position)
+  );
+  CREATE TABLE IF NOT EXISTS matches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tournament_id INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+    group_id INTEGER NOT NULL REFERENCES tournament_groups(id) ON DELETE CASCADE,
+    round_number INTEGER NOT NULL CHECK (round_number > 0),
+    match_number INTEGER NOT NULL CHECK (match_number > 0),
+    home_team_id INTEGER NOT NULL REFERENCES teams(id),
+    away_team_id INTEGER NOT NULL REFERENCES teams(id),
+    home_score INTEGER,
+    away_score INTEGER,
+    CHECK (home_team_id <> away_team_id),
+    UNIQUE (group_id, round_number, match_number)
   );
 `)
 
@@ -96,6 +123,84 @@ function handleUniqueConstraint(error, message) {
   throw error
 }
 
+function shuffle(items) {
+  const shuffledItems = [...items]
+  for (let index = shuffledItems.length - 1; index > 0; index--) {
+    const swapIndex = randomInt(index + 1)
+    ;[shuffledItems[index], shuffledItems[swapIndex]] = [
+      shuffledItems[swapIndex],
+      shuffledItems[index],
+    ]
+  }
+  return shuffledItems
+}
+
+function createRoundRobin(teamIds) {
+  const rotation = [...teamIds, null]
+  const rounds = []
+
+  for (let roundNumber = 1; roundNumber < rotation.length; roundNumber++) {
+    const fixtures = []
+    for (let index = 0; index < rotation.length / 2; index++) {
+      const firstTeam = rotation[index]
+      const secondTeam = rotation[rotation.length - 1 - index]
+      if (firstTeam === null || secondTeam === null) continue
+
+      const shouldSwap = (roundNumber + index) % 2 === 0
+      fixtures.push(
+        shouldSwap
+          ? { homeTeamId: secondTeam, awayTeamId: firstTeam }
+          : { homeTeamId: firstTeam, awayTeamId: secondTeam },
+      )
+    }
+
+    rounds.push(fixtures)
+    rotation.splice(1, 0, rotation.pop())
+  }
+
+  return rounds
+}
+
+function loadTournamentDraw(tournamentId) {
+  const groups = database
+    .prepare(
+      `SELECT id, name
+       FROM tournament_groups
+       WHERE tournament_id = ?
+       ORDER BY name`,
+    )
+    .all(tournamentId)
+
+  if (groups.length === 0) return null
+
+  return {
+    groups: groups.map((group) => ({
+      ...group,
+      teams: database
+        .prepare(
+          `SELECT teams.id, teams.name, group_teams.draw_position
+           FROM group_teams
+           JOIN teams ON teams.id = group_teams.team_id
+           WHERE group_teams.group_id = ?
+           ORDER BY group_teams.draw_position`,
+        )
+        .all(group.id),
+      matches: database
+        .prepare(
+          `SELECT matches.id, matches.round_number,
+             matches.home_team_id, home_team.name AS home_team_name,
+             matches.away_team_id, away_team.name AS away_team_name
+           FROM matches
+           JOIN teams AS home_team ON home_team.id = matches.home_team_id
+           JOIN teams AS away_team ON away_team.id = matches.away_team_id
+           WHERE matches.group_id = ?
+           ORDER BY matches.round_number, matches.match_number`,
+        )
+        .all(group.id),
+    })),
+  }
+}
+
 async function handleRequest(request, response) {
   try {
     const url = new URL(request.url, 'http://localhost')
@@ -129,6 +234,123 @@ async function handleRequest(request, response) {
       return
     }
 
+    const drawRoute = url.pathname.match(/^\/api\/tournaments\/(\d+)\/draw$/)
+    if (drawRoute && request.method === 'GET') {
+      const tournamentId = getId(drawRoute[1], 'campeonato')
+      const tournament = database
+        .prepare('SELECT id FROM tournaments WHERE id = ?')
+        .get(tournamentId)
+      if (!tournament) throw new HttpError(404, 'No se encontró el campeonato.')
+
+      sendJson(response, 200, loadTournamentDraw(tournamentId))
+      return
+    }
+
+    if (drawRoute && request.method === 'POST') {
+      const tournamentId = getId(drawRoute[1], 'campeonato')
+      const tournament = database
+        .prepare('SELECT id FROM tournaments WHERE id = ?')
+        .get(tournamentId)
+      if (!tournament) throw new HttpError(404, 'No se encontró el campeonato.')
+
+      const teams = database
+        .prepare(
+          'SELECT id FROM teams WHERE tournament_id = ? ORDER BY id',
+        )
+        .all(tournamentId)
+      if (teams.length !== 20) {
+        throw new HttpError(
+          400,
+          `Este campeonato tiene ${teams.length} equipos. Se necesitan exactamente 20 para sortear 4 grupos de 5.`,
+        )
+      }
+
+      const existingGroups = database
+        .prepare(
+          'SELECT COUNT(*) AS count FROM tournament_groups WHERE tournament_id = ?',
+        )
+        .get(tournamentId)
+      if (existingGroups.count > 0) {
+        throw new HttpError(
+          409,
+          'Este campeonato ya tiene un sorteo. Los grupos y partidos quedan fijos.',
+        )
+      }
+
+      const shuffledTeams = shuffle(teams)
+      const groupNames = ['A', 'B', 'C', 'D']
+      database.exec('BEGIN IMMEDIATE')
+
+      try {
+        const groupCheck = database
+          .prepare(
+            'SELECT COUNT(*) AS count FROM tournament_groups WHERE tournament_id = ?',
+          )
+          .get(tournamentId)
+        if (groupCheck.count > 0) {
+          throw new HttpError(
+            409,
+            'Este campeonato ya tiene un sorteo. Los grupos y partidos quedan fijos.',
+          )
+        }
+
+        const insertGroup = database.prepare(
+          'INSERT INTO tournament_groups (tournament_id, name) VALUES (?, ?)',
+        )
+        const insertGroupTeam = database.prepare(
+          'INSERT INTO group_teams (group_id, team_id, draw_position) VALUES (?, ?, ?)',
+        )
+        const insertMatch = database.prepare(
+          `INSERT INTO matches
+            (tournament_id, group_id, round_number, match_number, home_team_id, away_team_id)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+
+        for (let groupIndex = 0; groupIndex < groupNames.length; groupIndex++) {
+          const groupResult = insertGroup.run(
+            tournamentId,
+            groupNames[groupIndex],
+          )
+          const groupId = Number(groupResult.lastInsertRowid)
+          const groupTeams = shuffledTeams.filter(
+            (_, teamIndex) => teamIndex % groupNames.length === groupIndex,
+          )
+
+          groupTeams.forEach((team, teamIndex) => {
+            insertGroupTeam.run(groupId, team.id, teamIndex + 1)
+          })
+
+          const rounds = createRoundRobin(
+            groupTeams.map((team) => team.id),
+          )
+          rounds.forEach((fixtures, roundIndex) => {
+            fixtures.forEach((fixture, matchIndex) => {
+              insertMatch.run(
+                tournamentId,
+                groupId,
+                roundIndex + 1,
+                matchIndex + 1,
+                fixture.homeTeamId,
+                fixture.awayTeamId,
+              )
+            })
+          })
+        }
+
+        database.exec('COMMIT')
+      } catch (error) {
+        try {
+          database.exec('ROLLBACK')
+        } catch (rollbackError) {
+          console.error('No se pudo revertir el sorteo incompleto:', rollbackError)
+        }
+        throw error
+      }
+
+      sendJson(response, 201, loadTournamentDraw(tournamentId))
+      return
+    }
+
     const teamsRoute = url.pathname.match(/^\/api\/tournaments\/(\d+)\/teams$/)
     if (teamsRoute && request.method === 'GET') {
       const tournamentId = getId(teamsRoute[1], 'campeonato')
@@ -158,6 +380,18 @@ async function handleRequest(request, response) {
         .prepare('SELECT id FROM tournaments WHERE id = ?')
         .get(tournamentId)
       if (!tournament) throw new HttpError(404, 'No se encontró el campeonato.')
+
+      const existingGroups = database
+        .prepare(
+          'SELECT COUNT(*) AS count FROM tournament_groups WHERE tournament_id = ?',
+        )
+        .get(tournamentId)
+      if (existingGroups.count > 0) {
+        throw new HttpError(
+          409,
+          'No se pueden agregar equipos después de realizar el sorteo.',
+        )
+      }
 
       const body = await readJson(request)
       const name = validateName(body?.name, 'del equipo')

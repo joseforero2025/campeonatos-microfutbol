@@ -514,6 +514,226 @@ button[type='submit']:disabled {
   font-weight: 800;
 }
 
+.draw-section {
+  margin-top: 22px;
+}
+
+.draw-panel {
+  padding: 21px;
+}
+
+.draw-panel-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 16px;
+}
+
+.draw-panel-heading h2 {
+  margin: 0;
+  color: var(--text-h);
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+}
+
+.draw-description {
+  max-width: 670px;
+  margin-top: 6px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.draw-status {
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  color: var(--text);
+  background: #f8faf7;
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.draw-status-done {
+  border-color: #b7d9c0;
+  color: var(--green-dark);
+  background: #eff8f0;
+}
+
+.draw-start {
+  padding: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  border: 1px solid #e8eee7;
+  border-radius: 9px;
+  background: #f8faf7;
+}
+
+.draw-start p {
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.draw-button {
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--green);
+  border-radius: 7px;
+  color: white;
+  background: var(--green);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 750;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    transform 0.15s ease;
+}
+
+.draw-button:hover:not(:disabled) {
+  background: var(--green-dark);
+  transform: translateY(-1px);
+}
+
+.draw-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.groups-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 14px;
+}
+
+.group-card {
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fbfcfb;
+}
+
+.group-card-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 11px;
+  border-bottom: 1px solid #edf0ec;
+}
+
+.group-card-heading h3 {
+  margin: 0;
+  color: var(--text-h);
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.group-team-list {
+  margin: 0;
+  padding: 4px 0 10px;
+  list-style: none;
+}
+
+.group-team-list li {
+  min-height: 29px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--text-h);
+  font-size: 11px;
+}
+
+.group-team-list li span {
+  width: 19px;
+  color: #909890;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.group-team-list li strong {
+  font-weight: 650;
+}
+
+.fixtures-heading {
+  padding: 9px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid #edf0ec;
+  color: var(--text-h);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.fixtures-heading small {
+  color: var(--text);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.fixture-rounds {
+  display: grid;
+  gap: 7px;
+}
+
+.fixture-round {
+  padding: 9px;
+  border-radius: 7px;
+  background: #f2f6f1;
+}
+
+.fixture-round-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.fixture-round-heading strong {
+  color: var(--green-dark);
+  font-size: 10px;
+}
+
+.fixture-round-heading span {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fixture {
+  min-height: 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 22px minmax(0, 1fr);
+  align-items: center;
+  gap: 4px;
+  color: var(--text-h);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.fixture span:last-child {
+  text-align: right;
+}
+
+.fixture small {
+  color: #8d978f;
+  font-size: 9px;
+  text-align: center;
+}
+
 .app-footer {
   margin-top: 25px;
   padding-top: 14px;
@@ -553,6 +773,10 @@ button[type='submit']:disabled {
     grid-template-columns: 1fr;
   }
 
+  .groups-grid {
+    grid-template-columns: 1fr;
+  }
+
   .step-indicator {
     flex-wrap: wrap;
   }
@@ -578,9 +802,20 @@ button[type='submit']:disabled {
     margin: 9px 0 0;
   }
 
+  .draw-panel-heading,
+  .draw-start {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .draw-button {
+    width: 100%;
+  }
+
   .form-panel,
   .overview-panel,
-  .roster-panel {
+  .roster-panel,
+  .draw-panel {
     padding: 15px;
   }
 

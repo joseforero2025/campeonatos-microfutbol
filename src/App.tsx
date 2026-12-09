@@ -21,6 +21,32 @@ type Player = {
   shirt_number: number
 }
 
+type DrawTeam = {
+  id: number
+  name: string
+  draw_position: number
+}
+
+type Fixture = {
+  id: number
+  round_number: number
+  home_team_id: number
+  home_team_name: string
+  away_team_id: number
+  away_team_name: string
+}
+
+type TournamentGroup = {
+  id: number
+  name: string
+  teams: DrawTeam[]
+  matches: Fixture[]
+}
+
+type TournamentDraw = {
+  groups: TournamentGroup[]
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...options,
@@ -58,6 +84,9 @@ function App() {
   const [playerName, setPlayerName] = useState('')
   const [shirtNumber, setShirtNumber] = useState('')
   const [saving, setSaving] = useState(false)
+  const [draw, setDraw] = useState<TournamentDraw | null>(null)
+  const [drawLoading, setDrawLoading] = useState(false)
+  const [drawing, setDrawing] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
@@ -75,6 +104,7 @@ function App() {
         if (!active) return
         setTournaments(items)
         setSelectedTournamentId((current) => current ?? items[0]?.id ?? null)
+        if (items.length > 0) setDrawLoading(true)
       })
       .catch((cause: unknown) => {
         if (active) setError(getErrorMessage(cause))
@@ -98,6 +128,29 @@ function App() {
       })
       .catch((cause: unknown) => {
         if (active) setError(getErrorMessage(cause))
+      })
+
+    return () => {
+      active = false
+    }
+  }, [selectedTournamentId])
+
+  useEffect(() => {
+    let active = true
+
+    if (selectedTournamentId === null) return
+
+    request<TournamentDraw | null>(
+      `/api/tournaments/${selectedTournamentId}/draw`,
+    )
+      .then((tournamentDraw) => {
+        if (active) setDraw(tournamentDraw)
+      })
+      .catch((cause: unknown) => {
+        if (active) setError(getErrorMessage(cause))
+      })
+      .finally(() => {
+        if (active) setDrawLoading(false)
       })
 
     return () => {
@@ -138,6 +191,8 @@ function App() {
       setTeams([])
       setSelectedTeamId(null)
       setPlayers([])
+      setDraw(null)
+      setDrawLoading(true)
       setSelectedTournamentId(tournament.id)
       setTournamentName('')
       setNotice(`Campeonato "${tournament.name}" creado.`)
@@ -164,6 +219,13 @@ function App() {
         },
       )
       setTeams((current) => [...current, team])
+      setTournaments((current) =>
+        current.map((tournament) =>
+          tournament.id === selectedTournamentId
+            ? { ...tournament, team_count: tournament.team_count + 1 }
+            : tournament,
+        ),
+      )
       setSelectedTeamId(team.id)
       setTeamName('')
       setNotice(`Equipo "${team.name}" agregado.`)
@@ -214,6 +276,36 @@ function App() {
     }
   }
 
+  async function createDraw() {
+    if (selectedTournamentId === null) return
+    setDrawing(true)
+    setError('')
+    setNotice('')
+
+    try {
+      const tournamentDraw = await request<TournamentDraw>(
+        `/api/tournaments/${selectedTournamentId}/draw`,
+        { method: 'POST' },
+      )
+      setDraw(tournamentDraw)
+      setNotice('Sorteo realizado. Los grupos y partidos quedaron guardados.')
+    } catch (cause: unknown) {
+      setError(getErrorMessage(cause))
+    } finally {
+      setDrawing(false)
+    }
+  }
+
+  function selectTournament(tournamentId: number) {
+    if (tournamentId === selectedTournamentId) return
+    setTeams([])
+    setSelectedTeamId(null)
+    setPlayers([])
+    setDraw(null)
+    setDrawLoading(true)
+    setSelectedTournamentId(tournamentId)
+  }
+
   function getErrorMessage(cause: unknown) {
     return cause instanceof Error
       ? cause.message
@@ -243,8 +335,7 @@ function App() {
           <p className="eyebrow">TU TORNEO, ORGANIZADO</p>
           <h1>Campeonatos de microfútbol</h1>
           <p className="page-description">
-            Comienza creando un campeonato. Después agrega sus equipos y
-            jugadores.
+            Registra los equipos y organiza la fase de grupos de tu campeonato.
           </p>
         </div>
         <div className="step-indicator" aria-label="Paso 1 de 3">
@@ -311,8 +402,10 @@ function App() {
               <div>
                 <h2>Agregar equipo</h2>
                 <p>
-                  {selectedTournament
-                    ? `Se guardará en ${selectedTournament.name}.`
+                  {selectedTournament && draw
+                    ? 'El sorteo ya se realizó; no se pueden agregar equipos.'
+                    : selectedTournament
+                      ? `Se guardará en ${selectedTournament.name}.`
                     : 'Primero crea o selecciona un campeonato.'}
                 </p>
               </div>
@@ -328,9 +421,12 @@ function App() {
                 placeholder="Ej. Los Tigres"
                 maxLength={80}
                 required
-                disabled={!selectedTournament || saving}
+                disabled={!selectedTournament || draw !== null || drawLoading || saving}
               />
-              <button type="submit" disabled={!selectedTournament || saving}>
+              <button
+                type="submit"
+                disabled={!selectedTournament || draw !== null || drawLoading || saving}
+              >
                 Agregar
               </button>
             </form>
@@ -414,12 +510,7 @@ function App() {
                     className={`tournament-item ${
                       selectedTournamentId === tournament.id ? 'item-selected' : ''
                     }`}
-                    onClick={() => {
-                      setTeams([])
-                      setSelectedTeamId(null)
-                      setPlayers([])
-                      setSelectedTournamentId(tournament.id)
-                    }}
+                    onClick={() => selectTournament(tournament.id)}
                   >
                     <span className="item-icon" aria-hidden="true">
                       ◈
@@ -515,6 +606,112 @@ function App() {
           )}
         </section>
       </div>
+
+      {selectedTournament && (
+        <section className="draw-section" aria-label="Sorteo y partidos">
+          <article className="panel draw-panel">
+            <div className="draw-panel-heading">
+              <div>
+                <p className="eyebrow">SIGUIENTE ETAPA</p>
+                <h2>Sorteo y partidos de grupos</h2>
+                <p className="draw-description">
+                  Se sortearán 20 equipos en 4 grupos de 5. Cada equipo jugará
+                  una vez contra los otros de su grupo.
+                </p>
+              </div>
+              <span className={`draw-status ${draw ? 'draw-status-done' : ''}`}>
+                {draw ? 'Sorteo cerrado' : 'Pendiente'}
+              </span>
+            </div>
+
+            {drawLoading ? (
+              <div className="compact-empty">Consultando el sorteo guardado...</div>
+            ) : draw ? (
+              <div className="groups-grid">
+                {draw.groups.map((group) => (
+                  <article className="group-card" key={group.id}>
+                    <div className="group-card-heading">
+                      <h3>Grupo {group.name}</h3>
+                      <span className="count-pill">{group.teams.length} equipos</span>
+                    </div>
+                    <ol className="group-team-list">
+                      {group.teams.map((team) => (
+                        <li key={team.id}>
+                          <span>{String(team.draw_position).padStart(2, '0')}</span>
+                          <strong>{team.name}</strong>
+                        </li>
+                      ))}
+                    </ol>
+                    <div className="fixtures-heading">
+                      <span>Calendario</span>
+                      <small>10 partidos</small>
+                    </div>
+                    <div className="fixture-rounds">
+                      {Array.from({ length: 5 }, (_, roundIndex) => {
+                        const roundNumber = roundIndex + 1
+                        const roundMatches = group.matches.filter(
+                          (match) => match.round_number === roundNumber,
+                        )
+                        const playingTeamIds = new Set(
+                          roundMatches.flatMap((match) => [
+                            match.home_team_id,
+                            match.away_team_id,
+                          ]),
+                        )
+                        const restingTeam = group.teams.find(
+                          (team) => !playingTeamIds.has(team.id),
+                        )
+
+                        return (
+                          <div className="fixture-round" key={roundNumber}>
+                            <div className="fixture-round-heading">
+                              <strong>Fecha {roundNumber}</strong>
+                              {restingTeam && (
+                                <span>Descansa: {restingTeam.name}</span>
+                              )}
+                            </div>
+                            {roundMatches.map((match) => (
+                              <div className="fixture" key={match.id}>
+                                <span>{match.home_team_name}</span>
+                                <small>vs</small>
+                                <span>{match.away_team_name}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <div className="draw-start">
+                <div>
+                  {teams.length === 20 ? (
+                    <p>
+                      El sorteo genera 4 grupos, 5 fechas por grupo y 40 partidos
+                      en total. Una vez realizado, no se puede repetir.
+                    </p>
+                  ) : (
+                    <p>
+                      Este campeonato tiene {teams.length} de los 20 equipos
+                      necesarios para hacer el sorteo.
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="draw-button"
+                  onClick={createDraw}
+                  disabled={teams.length !== 20 || drawing}
+                >
+                  {drawing ? 'Realizando sorteo...' : 'Sortear equipos y partidos'}
+                </button>
+              </div>
+            )}
+          </article>
+        </section>
+      )}
 
       <footer className="app-footer">
         <span>CANCHA · Organiza el juego</span>
